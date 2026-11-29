@@ -1,4 +1,4 @@
-# XHAI NCM API
+# NCM API
 
 单文件纯 PHP 网易云音乐 API，支持多音源聚合搜索 + 自动解灰。零依赖（需 PHP ≥ 7.0，curl / openssl 扩展）。
 
