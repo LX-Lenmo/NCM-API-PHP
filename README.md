@@ -1,219 +1,709 @@
-# NCM API PHP
+NCM API 接口文档（v1.1）
 
-一个用**纯 PHP 写的网易云音乐 API**，单文件、零第三方依赖。
-
-为日常听歌需求而写，把常用接口（搜索 / 播放 / 歌词 / 歌单 / 榜单 / 推荐）都跑通了，并额外解决了两个很坑的问题：**地区限制**和**混合内容**。
-
----
-
-## 特性
-
-- **单文件、零依赖** — 只需 PHP + curl + openssl，直接丢到站点目录即可
-- **网易原生结构** — 返回的数据就是网易的原始 JSON，前端不用做适配转换
-- **地区限制绕过** — 自动带 `X-Real-IP` 伪装境内 IP（直链类接口在国外服务器默认会被拒）
-- **三级播放容错** — 官方直链 → 第三方音源匹配（解灰） → 官方外链
-- **自动 HTTPS 升级** — 返回数据里的 `http://` 资源自动升为 `https://`，避免 HTTPS 页面的混合内容告警
-- **登录态透传** — 请求带 `?cookie=` 参数时会自动转发，支持“我的歌单”等需要登录的接口
-- **weapi 加密已实现** — AES-128-CBC + RSA 均为纯 PHP 实现（无需 gmp 扩展）
+单文件纯 PHP 网易云音乐 API，支持多音源聚合搜索 + 自动解灰。
+零依赖（需 PHP ≥ 7.0，curl / openssl 扩展）。
 
 ---
 
-## 环境要求
+目录
 
-- PHP >= 7.0
-- 扩展：`curl`、`openssl`
-- Web 服务器需要支持 `PATH_INFO`（用作接口路由，Nginx/Apache 默认都支持）
-
----
-
-## 快速开始
-
-1. 把 `ncm-api.php` 上传到你的站点目录
-2. 直接访问即可：
-
-```
-https://your-domain.com/ncm-api.php/search?keywords=周杰伦&limit=5
-```
-
-### 可选：美化 URL
-
-Nginx：
-
-```nginx
-location ~ \\.php(/|$) {
-    fastcgi_split_path_info ^(.+?\\.php)(/.*)$;
-    # 其余交给默认的 PHP 配置即可（宝塔/BT 默认已开启 pathinfo）
-}
-```
-
-Apache：默认即可（`.htaccess` 无需额外配置）。
+· 基础说明
+· 接口总览
+· 1. 聚合搜索
+· 2. 歌曲
+· 3. 歌单
+· 4. 推荐 / 榜单
+· 5. 评论
+· 6. 登录 / 用户
+· 7. MV
+· 8. 播客 / 电台
+· 9. 听歌识曲
+· 10. 调试 / 工具
+· 返回数据结构
+· 音源说明
+· 前端对接示例
 
 ---
 
-## 接口列表
+基础说明
 
-所有接口均为 `GET`，路径拼在文件名后：`/ncm-api.php/<接口>`
+路由方式
 
-| 接口 | 参数 | 说明 |
-|---|---|---|
-| `/search` | `keywords` `limit` `type` | 搜索歌曲 |
-| `/song/detail` | `ids`（逗号分隔） | 歌曲详情 |
-| `/song/url/v1` | `id` `level` | 播放直链（含解灰容错） |
-| `/song/url/match` | `id` | 解灰：返回可播放地址字符串 |
-| `/lyric` | `id` | 歌词（含翻译） |
-| `/playlist/detail` | `id` | 歌单详情 |
-| `/search/hot` | — | 搜索热词 |
-| `/personalized` | `limit` | 推荐歌单 |
-| `/top/song` | — | 热歌榜 |
-| `/toplist` | — | 榜单列表 |
-| `/login/status` | `cookie` | 登录态（返回 uid / 昵称） |
-| `/user/playlist` | `uid` `cookie` | 我的歌单 |
-| `/login/qr/key` | — | 生成二维码 key |
-| `/login/qr/create` | `key` | 二维码链接 |
-| `/login/qr/check` | `key` | 轮询扫码状态 |
-| `/login/cellphone` | `phone` `password`/`captcha` | 手机号登录 |
-| `/captcha/sent` | `phone` | 发送短信验证码 |
+所有接口支持 3 种访问方式：
+
+方式 示例
+PATH_INFO /ncm-api.php/search?keywords=晴天
+_p / path / route / action 参数 /ncm-api.php?_p=/search&keywords=晴天 /ncm-api.php?action=search&keywords=晴天
+
+第 2 种用于无法配置 nginx 伪静态的服务器（如宝塔受限场景）。
+
+通用参数
+
+参数 说明
+cookie 网易云登录 Cookie，含 MUSIC_U=...。所有接口都可选携带
+
+通用说明
+
+· 请求自动带 X-Real-IP / X-Forwarded-For 伪装境内 IP
+· 返回 JSON 中所有 http:// 资源地址会自动升级为 https://
+· 响应头已带 Access-Control-Allow-Origin: *
 
 ---
 
-## 返回示例
+接口总览
 
-搜索：
+# 接口 方法 分类
+1 /search GET 聚合搜索
+2 /cloudsearch GET 聚合/官方搜索
+3 /search/suggest GET 搜索建议
+4 /search/hot GET 热搜
+5 /song/detail GET 歌曲详情
+6 /song/url/v1 GET 播放直链（解灰）
+7 /song/url GET 同上（别名）
+8 /song/url/match GET 解灰专用
+9 /lyric GET 歌词
+10 /song/like GET 红心
+11 /playlist/detail GET 歌单详情
+12 /playlist/create GET 创建歌单
+13 /playlist/delete GET 删除歌单
+14 /playlist/tracks GET 增删曲目
+15 /playlist/subscribe GET 收藏歌单
+16 /personalized GET 推荐歌单
+17 /personalized/newsong GET 新歌推荐
+18 /top/song GET 热歌榜
+19 /toplist GET 榜单列表
+20 /banner GET 轮播图
+21 /comment/music GET 歌曲评论
+22 /comment/send GET 发评论
+23 /comment/floor GET 评论楼层
+24 /login/qr/key GET 二维码 key
+25 /login/qr/create GET 二维码 URL
+26 /login/qr/check GET 扫码检查
+27 /login/cellphone GET 手机登录
+28 /captcha/sent GET 短信验证码
+29 /login GET 邮箱登录
+30 /login/status GET 登录状态
+31 /user/playlist GET 我的歌单
+32 /mv/search GET MV 搜索
+33 /mv/detail GET MV 详情
+34 /mv/url GET MV 地址
+35 /dj/sublist GET 订阅播客
+36 /dj/detail GET 播客详情
+37 /dj/program GET 节目列表
+38 /audio/match POST 听歌识曲
+39 /audio/proxy GET 音频代理
+40 /debug/url GET 解灰调试
+41 /unblock/probe GET 音源自检
+42 / GET 健康检查
 
-```json
-{
-  "result": {
-    "songs": [
-      {
-        "id": 186016,
-        "name": "晴天",
-        "artists": [{ "name": "周杰伦" }],
-        "album": { "name": "叶惠美", "picId": 109951165671182684 }
-      }
-    ]
-  }
-}
-```
+已移除：/font/list、/font/file（字体代理）
 
-播放直链：
+---
+
+1. 聚合搜索
+
+GET /search
+
+7 音源聚合搜索：网易 + 波点 + 酷我 + 酷狗 + QQ + 咪咕 + B站，去重后统一返回。
+
+参数 类型 默认 说明
+keywords / s string 必填 搜索关键词
+limit int 30 数量（1-100）
+
+排序规则：
+
+1. 网易结果完全按官方返回顺序（官方算法即"原唱优先"），不做任何重排
+2. 其他音源按 波点 → 酷我 → 酷狗 → QQ → 咪咕 → B站 顺序，各自保持平台原顺序
+3. 去重：歌名 + 歌手 归一化相同则保留网易（网易没有时保留第一个命中的源）
+4. 不跨源使用网易的变体/VIP 标签给其他音源排序
+
+返回：
 
 ```json
 {
   "code": 200,
-  "data": [
-    { "id": 186016, "url": "https://m801.music.126.net/....flac", "br": 999, "level": "exhigh" }
-  ]
+  "result": {
+    "songs": [ {...}, {...} ],
+    "songCount": 30
+  }
 }
 ```
 
 ---
 
-## 关于两个“坑”
+GET /cloudsearch
 
-### 1. 地区限制（部署在境外服务器必读）
+混合搜索：type=1 且第一页走聚合，其它走官方。
 
-网易对**播放直链、登录类**接口按来源地区放行。境外服务器直接请求会拿到：
-
-```json
-{ "code": 404, "url": null }
-```
-
-本项目的做法是自动带上伪造的境内 IP 头：
-
-```php
-define('NCM_REAL_IP', '116.25.146.177');
-```
-
-你可以替换成任意境内的公网 IP。**注意：这并非万能**，部分接口（尤其登录类）仍可能被网易风控返回空响应 —— 这也是“扫码/手机号登录在境外服务器上经常失败”的原因，建议对登录功能使用境内服务器或直接透传已有 Cookie。
-
-### 2. 混合内容（HTTPS 页面必读）
-
-网易 CDN 返回的封面 / 音频地址默认是 `http://`，在 HTTPS 页面里会触发浏览器安全告警。本项目在输出前统一升级：
-
-```php
-$json = str_replace('http://', 'https://', $json);
-```
-
----
-
-## 登录与 Cookie
-
-涉及账号的接口（`/login/status`、`/user/playlist`）通过 `cookie` 参数透传登录态：
-
-```
-/ncm-api.php/login/status?cookie=MUSIC_U=xxxxx
-/ncm-api.php/user/playlist?uid=123456&cookie=MUSIC_U=xxxxx
-```
-
-扫码登录接口（`/login/qr/*`）已实现，但受上述地区风控影响，**建议仅在境内服务器使用**。
-
----
-
-## 自动解灰（四条线路）
-
-VIP / 无版权 / 下架的歌，API 会**自动换源**拿到能播的直链：
-
-```
-官方直链（带伪装 IP + 可选登录 Cookie）
-    |-- 成功 -> 返回
-    |-- 失败 -> 取「歌名 + 歌手 + 时长」
-              |-> 酷我  搜候选 -> 打分排序 -> 依次试直链
-              |-> 酷狗  同上
-              |-> QQ音乐  同上
-              |-> 咪咕    同上
-              |-> 全失败 -> 官方外链兜底
-```
-
-算法对齐开源项目 **UnblockNeteaseMusic** 的 provider 实现（酷我 / 酷狗 / QQ / 咪咕 四条线路）并且从中提取并移植为纯 PHP。
+参数 类型 默认 说明
+keywords / s string 必填 搜索关键词
+type int 1 1单曲 / 1000歌单 / 1004MV / 1009播客
+limit int 30 数量（1-100）
+offset int 0 偏移量
 
 说明：
 
-- 匹配打分：歌名 0.72 + 歌手 0.28，再按**时长接近度**加减分，低于 0.55 丢弃
-- 每个源最多试 4 个候选，取不到就自动换下一个源
-- 高音质（`quality=flac`）会优先要无损，拿不到自动退回 mp3
-- QQ 音乐未登录时 vkey 可能拿不到（VIP 歌），可配 `define('XUB_QQ_UIN', '你的uin')` 或改用其它线路
+· type=1 且 offset=0 → 走聚合（同 /search），playlists / mvs / djRadios 为空
+· 其它情况 → 走官方 /api/search/get，失败再用 weapi cloudsearch/get/web
 
-### 接口
+返回：
 
+```json
+{
+  "code": 200,
+  "result": {
+    "songs": [],
+    "songCount": 0,
+    "playlists": [],
+    "mvs": [],
+    "djRadios": []
+  }
+}
 ```
-/song/url/v1?id=186016&cookie=<网易Cookie>    播放（自动解灰）
-/song/url/match?id=347230                     解灰（只返回直链字符串）
-/unblock/probe                                音源自检
-```
-
-独立解灰服务：
-
-```
-/ncm-unblock.php?id=186016
-/ncm-unblock.php?name=晴天&artist=周杰伦&quality=flac
-/ncm-unblock.php?probe=1                      音源自检
-```
-
-### 地区实测
-
-| 音源 | 境外服务器 | 说明 |
-|---|---|---|
-| 网易官方（带 `X-Real-IP`） | 部分可用 | 免费歌直链可出，VIP 需登录 Cookie |
-| 酷我 | 搜索可用，直链 `IPDeny` | 境内服务器正常 |
-| 酷狗 | **可用** | 境外也能解灰 |
-| QQ 音乐 | 搜索可用，vkey 需登录 | 境内未登录也可能拿不到 |
-| 咪咕 | 境外不可用 | 境内服务器正常 |
-
-所以：
-
-- **境内服务器**：四条线路全通，命中率最高
-- **境外服务器**：靠官方（伪装 IP）+ 酷狗，仍能解灰大部分歌曲
-
-部署后先访问一次 `/unblock/probe` 看当前服务器各源状态。
-
-## 免责声明
-
-- 本项目仅供学习与个人研究使用，所有音乐数据均来自网易云音乐的公开接口
-- 请勿用于商业用途，请支持正版音乐
-- 使用本项目产生的任何法律风险由使用者自行承担
 
 ---
 
-## License
+GET /search/suggest
 
-[MIT](LICENSE)
+搜索建议，走官方 /api/search/suggest/web。
+
+参数 说明
+keywords / s 关键词
+
+GET /search/hot
+
+热搜，走官方 /api/search/hot?type=1111。
+
+---
+
+2. 歌曲
+
+GET /song/detail
+
+参数 说明
+ids 歌曲 ID，逗号分隔：1,2,3
+
+GET /song/url/v1（别名 /song/url）
+
+播放直链，VIP 和非 VIP 全部自动解灰。
+
+参数 类型 说明
+id int 网易歌曲 ID（非网易源传 0）
+level string 音质：standard / exhigh / lossless
+br int 码率（可选，单位 kbps，会自动乘 1000）
+name string 歌名（非网易源必传）
+artist string 歌手（非网易源必传）
+duration int 时长（秒，非网易源必传）
+cookie string 登录 Cookie（可选）
+
+解灰流程：
+
+1. 网易 ID > 0 → 先请求官方直链
+2. 官方返回试听（30 秒）→ 检测 freeTrialInfo → 强制跳过官方走解灰
+3. 解灰按 波点 → 酷我 → 酷狗 → QQ → 咪咕 → B站 顺序，并发 + 择优
+4. 结果缓存 10 分钟
+
+返回：
+
+```json
+{
+  "code": 200,
+  "data": [{
+    "id": 186016,
+    "url": "https://xxx.mp3",
+    "br": 320,
+    "level": "exhigh",
+    "freeTrialInfo": null,
+    "source": "netease",
+    "dur": 269,
+    "tried": ["netease:trial", "bodian:ok"]
+  }]
+}
+```
+
+url 为空字符串表示解灰失败。source 为最终命中的音源。
+
+GET /song/url/match
+
+解灰专用，参数同 /song/url/v1，只返回最终直链：
+
+```json
+{ "code": 200, "data": "https://xxx.mp3" }
+```
+
+GET /lyric
+
+参数 说明
+id 歌曲 ID
+
+返回含原文歌词 lrc.lyric 和翻译 tlyric.lyric。
+
+GET /song/like
+
+参数 说明
+id 歌曲 ID
+like 1 红心 / 0 取消
+cookie 必传，需含 MUSIC_U
+
+---
+
+3. 歌单
+
+GET /playlist/detail
+
+参数 说明
+id 歌单 ID
+
+GET /playlist/create
+
+参数 说明
+name 歌单名
+cookie 必传
+
+GET /playlist/delete
+
+参数 说明
+id / pid 歌单 ID
+cookie 必传
+
+GET /playlist/tracks
+
+参数 说明
+pid 歌单 ID
+op add 添加 / del 删除
+tracks / ids 歌曲 ID，逗号分隔
+cookie 必传
+
+GET /playlist/subscribe
+
+参数 说明
+id 歌单 ID
+t 1 收藏 / 0 取消
+cookie 必传
+
+---
+
+4. 推荐 / 榜单
+
+GET /personalized
+
+推荐歌单，失败自动用 toplist 兜底，缓存 10 分钟。
+
+参数 默认 说明
+limit 12 数量
+
+GET /personalized/newsong
+
+新歌推荐。
+
+参数 默认
+limit 12
+
+GET /top/song
+
+热歌榜（歌单 3778678），整表缓存 10 分钟。
+
+参数 默认
+limit 100
+
+GET /toplist
+
+全部榜单列表。
+
+GET /banner
+
+PC 端轮播图。
+
+---
+
+5. 评论
+
+GET /comment/music
+
+参数 默认 说明
+id 必填 歌曲 ID
+limit 20 数量
+offset 0 偏移
+
+返回含 hotComments（热门评论）+ comments（最新评论）+ total。
+
+GET /comment/send
+
+参数 说明
+id 歌曲 ID
+content 内容（最长 140 字）
+parentCommentId 可选，回复某条评论时传
+cookie 必传，需含 MUSIC_U
+
+GET /comment/floor
+
+评论楼层。
+
+参数 默认 说明
+id 必填 歌曲 ID
+parentCommentId 必填 父评论 ID
+limit 30 数量（1-100）
+time -1 时间游标
+
+---
+
+6. 登录 / 用户
+
+GET /login/qr/key
+
+获取二维码登录 key。
+
+返回：
+
+```json
+{ "code": 200, "data": { "code": 200, "unikey": "xxx" } }
+```
+
+GET /login/qr/create
+
+参数 说明
+key 上一步的 unikey
+
+返回：
+
+```json
+{ "code": 200, "data": { "code": 200, "qrurl": "https://music.163.com/login?codekey=xxx" } }
+```
+
+GET /login/qr/check
+
+参数 说明
+key unikey
+
+返回 code 说明：
+
+· 800 等待扫码
+· 801 已扫码待确认
+· 802 已取消
+· 803 登录成功，cookie 字段含完整登录态
+
+```json
+{ "code": 803, "cookie": "MUSIC_U=xxx; __csrf=yyy; ..." }
+```
+
+GET /login/cellphone
+
+参数 说明
+phone 手机号
+password 密码（与 captcha 二选一）
+captcha 短信验证码（与 password 二选一）
+
+GET /captcha/sent
+
+参数 说明
+phone 手机号
+
+GET /login
+
+邮箱登录。
+
+参数 说明
+username 邮箱
+password 密码
+
+GET /login/status
+
+参数 说明
+cookie 必传
+
+返回：
+
+```json
+{
+  "data": {
+    "code": 200,
+    "account": { "id": 123, "userName": "xxx" },
+    "profile": { "userId": 123, "nickname": "xxx", "avatarUrl": "..." }
+  }
+}
+```
+
+GET /user/playlist
+
+参数 说明
+uid 用户 ID
+cookie 必传
+
+---
+
+7. MV
+
+GET /mv/search
+
+参数 默认
+keywords 必填
+limit 20
+
+GET /mv/detail
+
+参数 说明
+mvid / id MV ID
+
+GET /mv/url
+
+参数 默认 说明
+id / mvid 必填 MV ID
+r 1080 分辨率
+
+---
+
+8. 播客 / 电台
+
+GET /dj/sublist
+
+订阅播客列表。
+
+参数 默认 说明
+limit 100 数量
+offset 0 偏移
+cookie 必传 
+
+GET /dj/detail
+
+参数 说明
+rid / id 播客 ID
+
+GET /dj/program
+
+参数 默认 说明
+rid / id 必填 播客 ID
+limit 30 数量
+offset 0 偏移
+
+---
+
+9. 听歌识曲
+
+POST /audio/match
+
+参数 说明
+duration 音频时长（秒）
+audioFP 音频指纹（shazam_v2 格式）
+
+也支持 GET 传参。
+
+---
+
+10. 调试 / 工具
+
+GET /debug/url
+
+查看解灰详细过程。
+
+参数 说明
+id 网易歌曲 ID
+name / artist / duration 同上
+cookie 可选
+
+返回：
+
+```json
+{
+  "code": 200,
+  "debug": {
+    "curl": true,
+    "ssl": true,
+    "result": {
+      "url": "https://...",
+      "source": "bodian",
+      "tried": ["netease:trial"]
+    }
+  }
+}
+```
+
+GET /unblock/probe
+
+各音源自检。
+
+参数 默认 说明
+name 晴天 测试歌名
+artist 周杰伦 测试歌手
+
+返回：
+
+```json
+{
+  "code": 200,
+  "sources": {
+    "netease": "ok",
+    "kuwo": "ok",
+    "kugou": "ok",
+    "qq": "ok",
+    "migu": "ok",
+    "bodian": "ok",
+    "bili": "search-ok"
+  }
+}
+```
+
+GET /audio/proxy
+
+二进制代理（语音评论等）。
+
+参数 说明
+url 音频 URL
+
+GET /
+
+健康检查：
+
+```json
+{ "code": 200, "msg": "XHAI NCM API", "ver": "1.1", "time": "..." }
+```
+
+---
+
+返回数据结构
+
+搜索歌曲统一结构
+
+```json
+{
+  "id": 186016,                          // 网易 ID（非网易源为 0）
+  "name": "晴天",
+  "artists": [{ "id": 0, "name": "周杰伦" }],
+  "album": { "id": 0, "name": "...", "picUrl": "..." },
+  "duration": 269000,                    // 毫秒
+  "fee": 1,                              // 网易源原值（1/8=VIP），非网易源恒为 0
+  "source": "netease",                   // netease/bodian/kuwo/kugou/qq/migu/bili
+  "sourceId": "186016",                  // 各源内部 ID
+  "media": "",                           // QQ 音乐专用 media_mid
+  "_artist": "周杰伦"                    // 歌手纯文本（便于展示）
+}
+```
+
+source 取值
+
+值 音源
+netease 网易云音乐
+bodian 波点音乐（酷我免费版，可看广告解锁 VIP）
+kuwo 酷我音乐
+kugou 酷狗音乐
+qq QQ 音乐
+migu 咪咕音乐
+bili 哔哩哔哩音频
+
+---
+
+音源说明
+
+解灰机制
+
+播放时按以下顺序找完整音频：
+
+```
+波点音乐 → 酷我 → 酷狗 → QQ → 咪咕 → B站
+```
+
+· 波点音乐：走 xub_bodian_unlock() 看广告解锁 VIP，可取到酷我 VIP 完整音频
+· 跨源兜底：某个源的 VIP 歌，可能在另一个源有非 VIP 链接
+· 时长校验：xub_head_len() 粗估文件时长，30 秒试听会被丢弃
+· 结果缓存：解析成功的直链缓存 10 分钟
+
+音源状态缓存
+
+10 分钟内失败过的音源会被跳过（可通过 XUB_STATE_SKIP 常量关闭）。
+
+---
+
+前端对接示例
+
+完整播放流程
+
+```javascript
+// 1. 搜索
+const res = await fetch('/ncm-api.php/search?keywords=' + encodeURIComponent('晴天'));
+const { result } = await res.json();
+const song = result.songs[0];
+
+// 2. 播放（不论 source 是什么）
+const params = new URLSearchParams({
+  id: song.source === 'netease' ? song.id : 0,
+  name: song.name,
+  artist: song._artist,
+  duration: Math.round(song.duration / 1000),
+  level: 'exhigh'
+});
+
+const playRes = await fetch('/ncm-api.php/song/url/v1?' + params);
+const { data } = await playRes.json();
+const url = data[0].url;
+
+if (url) {
+  new Audio(url).play();
+} else {
+  console.error('解灰失败', data[0].tried);
+}
+```
+
+二维码登录流程
+
+```javascript
+// 1. 获取 key
+const { data: keyData } = await fetch('/ncm-api.php/login/qr/key').then(r => r.json());
+const unikey = keyData.unikey;
+
+// 2. 生成二维码
+const { data: qrData } = await fetch('/ncm-api.php/login/qr/create?key=' + unikey).then(r => r.json());
+// qrData.qrurl 渲染成二维码
+
+// 3. 轮询检查
+const timer = setInterval(async () => {
+  const check = await fetch('/ncm-api.php/login/qr/check?key=' + unikey).then(r => r.json());
+  if (check.code === 803) {
+    clearInterval(timer);
+    localStorage.setItem('ncm_cookie', check.cookie);
+    console.log('登录成功');
+  } else if (check.code === 800) {
+    console.log('等待扫码');
+  } else if (check.code === 801) {
+    console.log('已扫码，待确认');
+  } else if (check.code === 802) {
+    console.log('已取消');
+    clearInterval(timer);
+  }
+}, 3000);
+```
+
+带登录态请求
+
+```javascript
+const cookie = localStorage.getItem('ncm_cookie');
+const res = await fetch('/ncm-api.php/song/like?id=186016&like=1&cookie=' + encodeURIComponent(cookie));
+```
+
+---
+
+常见问题
+
+Q: 搜索结果里非网易源为什么 id=0？
+
+A: 非网易源没有网易 ID，播放时靠 name + artist + duration 三个参数让解灰逻辑去各音源搜。这三个参数必须传，否则解灰失败。
+
+Q: VIP 歌曲能播吗？
+
+A: 能。不论搜索来源是什么音源，播放时都走 xub_resolve() 多源解灰，包括：
+
+· 网易 VIP → 官方只给试听 → 强制跳过官方 → 走其他源
+· 其他源 VIP → 走波点解锁或其他源兜底
+
+Q: 某个音源挂了怎么办？
+
+A: 调 /unblock/probe 看哪个源挂了。10 分钟内失败过的音源会被自动跳过（XUB_STATE_SKIP）。
+
+Q: 解灰结果为 url="" 怎么排查？
+
+A: 调 /debug/url?id=xxx&name=xxx&artist=xxx，看返回的 tried 数组，会告诉你每一步失败原因：
+
+· netease:trial — 官方只给试听
+· netease:fail — 官方直链失败
+· kuwo:fail — 酷我搜不到或拿不到直链
+· 等等
+
+---
