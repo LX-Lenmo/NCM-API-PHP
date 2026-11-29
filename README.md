@@ -1,129 +1,142 @@
-NCM API 接口文档（v1.1）
+# XHAI NCM API
 
-单文件纯 PHP 网易云音乐 API，支持多音源聚合搜索 + 自动解灰。
-零依赖（需 PHP ≥ 7.0，curl / openssl 扩展）。
+单文件纯 PHP 网易云音乐 API，支持多音源聚合搜索 + 自动解灰。零依赖（需 PHP ≥ 7.0，curl / openssl 扩展）。
 
----
+## 特性
 
-目录
-
-· 基础说明
-· 接口总览
-· 1. 聚合搜索
-· 2. 歌曲
-· 3. 歌单
-· 4. 推荐 / 榜单
-· 5. 评论
-· 6. 登录 / 用户
-· 7. MV
-· 8. 播客 / 电台
-· 9. 听歌识曲
-· 10. 调试 / 工具
-· 返回数据结构
-· 音源说明
-· 前端对接示例
+- 7 音源聚合搜索：网易 + 波点 + 酷我 + 酷狗 + QQ + 咪咕 + B站
+- VIP 歌曲自动解灰：官方只给试听时，自动跨源找完整音频
+- 结果缓存 10 分钟，音源失败自动跳过
+- 零依赖：无 Composer、无框架、无 mbstring（自带 polyfill）
+- 返回 JSON 中所有 `http://` 自动升级为 `https://`
 
 ---
 
-基础说明
+## 目录
 
-路由方式
+- [基础说明](#基础说明)
+- [接口总览](#接口总览)
+- [1. 聚合搜索](#1-聚合搜索)
+- [2. 歌曲](#2-歌曲)
+- [3. 歌单](#3-歌单)
+- [4. 推荐与榜单](#4-推荐与榜单)
+- [5. 评论](#5-评论)
+- [6. 登录与用户](#6-登录与用户)
+- [7. MV](#7-mv)
+- [8. 播客与电台](#8-播客与电台)
+- [9. 听歌识曲](#9-听歌识曲)
+- [10. 调试与工具](#10-调试与工具)
+- [返回数据结构](#返回数据结构)
+- [音源说明](#音源说明)
+- [前端对接示例](#前端对接示例)
+- [常见问题](#常见问题)
+
+---
+
+## 基础说明
+
+### 路由方式
 
 所有接口支持 3 种访问方式：
 
-方式 示例
-PATH_INFO /ncm-api.php/search?keywords=晴天
-_p / path / route / action 参数 /ncm-api.php?_p=/search&keywords=晴天 /ncm-api.php?action=search&keywords=晴天
+| 方式 | 示例 |
+|---|---|
+| PATH_INFO | `/ncm-api.php/search?keywords=晴天` |
+| `_p` 参数 | `/ncm-api.php?_p=/search&keywords=晴天` |
+| `path` / `route` / `action` 参数 | `/ncm-api.php?action=search&keywords=晴天` |
 
-第 2 种用于无法配置 nginx 伪静态的服务器（如宝塔受限场景）。
+> 第 2、3 种用于无法配置 nginx 伪静态的服务器。
 
-通用参数
+### 通用参数
 
-参数 说明
-cookie 网易云登录 Cookie，含 MUSIC_U=...。所有接口都可选携带
+| 参数 | 说明 |
+|---|---|
+| `cookie` | 网易云登录 Cookie，含 `MUSIC_U=...`。所有接口可选携带 |
 
-通用说明
+### 通用说明
 
-· 请求自动带 X-Real-IP / X-Forwarded-For 伪装境内 IP
-· 返回 JSON 中所有 http:// 资源地址会自动升级为 https://
-· 响应头已带 Access-Control-Allow-Origin: *
-
----
-
-接口总览
-
-# 接口 方法 分类
-1 /search GET 聚合搜索
-2 /cloudsearch GET 聚合/官方搜索
-3 /search/suggest GET 搜索建议
-4 /search/hot GET 热搜
-5 /song/detail GET 歌曲详情
-6 /song/url/v1 GET 播放直链（解灰）
-7 /song/url GET 同上（别名）
-8 /song/url/match GET 解灰专用
-9 /lyric GET 歌词
-10 /song/like GET 红心
-11 /playlist/detail GET 歌单详情
-12 /playlist/create GET 创建歌单
-13 /playlist/delete GET 删除歌单
-14 /playlist/tracks GET 增删曲目
-15 /playlist/subscribe GET 收藏歌单
-16 /personalized GET 推荐歌单
-17 /personalized/newsong GET 新歌推荐
-18 /top/song GET 热歌榜
-19 /toplist GET 榜单列表
-20 /banner GET 轮播图
-21 /comment/music GET 歌曲评论
-22 /comment/send GET 发评论
-23 /comment/floor GET 评论楼层
-24 /login/qr/key GET 二维码 key
-25 /login/qr/create GET 二维码 URL
-26 /login/qr/check GET 扫码检查
-27 /login/cellphone GET 手机登录
-28 /captcha/sent GET 短信验证码
-29 /login GET 邮箱登录
-30 /login/status GET 登录状态
-31 /user/playlist GET 我的歌单
-32 /mv/search GET MV 搜索
-33 /mv/detail GET MV 详情
-34 /mv/url GET MV 地址
-35 /dj/sublist GET 订阅播客
-36 /dj/detail GET 播客详情
-37 /dj/program GET 节目列表
-38 /audio/match POST 听歌识曲
-39 /audio/proxy GET 音频代理
-40 /debug/url GET 解灰调试
-41 /unblock/probe GET 音源自检
-42 / GET 健康检查
-
-已移除：/font/list、/font/file（字体代理）
+- 请求自动带 `X-Real-IP` / `X-Forwarded-For` 伪装境内 IP
+- 返回 JSON 中所有 `http://` 资源地址自动升级为 `https://`
+- 响应头带 `Access-Control-Allow-Origin: *`
 
 ---
 
-1. 聚合搜索
+## 接口总览
 
-GET /search
+| # | 接口 | 方法 | 分类 |
+|---|---|---|---|
+| 1 | `/search` | GET | 聚合搜索 |
+| 2 | `/cloudsearch` | GET | 聚合/官方搜索 |
+| 3 | `/search/suggest` | GET | 搜索建议 |
+| 4 | `/search/hot` | GET | 热搜 |
+| 5 | `/song/detail` | GET | 歌曲详情 |
+| 6 | `/song/url/v1` | GET | 播放直链（解灰） |
+| 7 | `/song/url` | GET | 同上（别名） |
+| 8 | `/song/url/match` | GET | 解灰专用 |
+| 9 | `/lyric` | GET | 歌词 |
+| 10 | `/song/like` | GET | 红心 |
+| 11 | `/playlist/detail` | GET | 歌单详情 |
+| 12 | `/playlist/create` | GET | 创建歌单 |
+| 13 | `/playlist/delete` | GET | 删除歌单 |
+| 14 | `/playlist/tracks` | GET | 增删曲目 |
+| 15 | `/playlist/subscribe` | GET | 收藏歌单 |
+| 16 | `/personalized` | GET | 推荐歌单 |
+| 17 | `/personalized/newsong` | GET | 新歌推荐 |
+| 18 | `/top/song` | GET | 热歌榜 |
+| 19 | `/toplist` | GET | 榜单列表 |
+| 20 | `/banner` | GET | 轮播图 |
+| 21 | `/comment/music` | GET | 歌曲评论 |
+| 22 | `/comment/send` | GET | 发评论 |
+| 23 | `/comment/floor` | GET | 评论楼层 |
+| 24 | `/login/qr/key` | GET | 二维码 key |
+| 25 | `/login/qr/create` | GET | 二维码 URL |
+| 26 | `/login/qr/check` | GET | 扫码检查 |
+| 27 | `/login/cellphone` | GET | 手机登录 |
+| 28 | `/captcha/sent` | GET | 短信验证码 |
+| 29 | `/login` | GET | 邮箱登录 |
+| 30 | `/login/status` | GET | 登录状态 |
+| 31 | `/user/playlist` | GET | 我的歌单 |
+| 32 | `/mv/search` | GET | MV 搜索 |
+| 33 | `/mv/detail` | GET | MV 详情 |
+| 34 | `/mv/url` | GET | MV 地址 |
+| 35 | `/dj/sublist` | GET | 订阅播客 |
+| 36 | `/dj/detail` | GET | 播客详情 |
+| 37 | `/dj/program` | GET | 节目列表 |
+| 38 | `/audio/match` | POST | 听歌识曲 |
+| 39 | `/audio/proxy` | GET | 音频代理 |
+| 40 | `/debug/url` | GET | 解灰调试 |
+| 41 | `/unblock/probe` | GET | 音源自检 |
+| 42 | `/` | GET | 健康检查 |
+
+---
+
+## 1. 聚合搜索
+
+### GET /search
 
 7 音源聚合搜索：网易 + 波点 + 酷我 + 酷狗 + QQ + 咪咕 + B站，去重后统一返回。
 
-参数 类型 默认 说明
-keywords / s string 必填 搜索关键词
-limit int 30 数量（1-100）
+**参数**
 
-排序规则：
+| 参数 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `keywords` / `s` | string | 必填 | 搜索关键词 |
+| `limit` | int | 30 | 数量（1-100） |
+
+**排序规则**
 
 1. 网易结果完全按官方返回顺序（官方算法即"原唱优先"），不做任何重排
-2. 其他音源按 波点 → 酷我 → 酷狗 → QQ → 咪咕 → B站 顺序，各自保持平台原顺序
-3. 去重：歌名 + 歌手 归一化相同则保留网易（网易没有时保留第一个命中的源）
+2. 其他音源按 `波点 → 酷我 → 酷狗 → QQ → 咪咕 → B站` 顺序，各自保持平台原顺序
+3. 去重：`歌名 + 歌手` 归一化相同则保留网易（网易没有时保留第一个命中的源）
 4. 不跨源使用网易的变体/VIP 标签给其他音源排序
 
-返回：
+**返回**
 
 ```json
 {
   "code": 200,
   "result": {
-    "songs": [ {...}, {...} ],
+    "songs": [],
     "songCount": 30
   }
 }
@@ -135,18 +148,20 @@ GET /cloudsearch
 
 混合搜索：type=1 且第一页走聚合，其它走官方。
 
+参数
+
 参数 类型 默认 说明
 keywords / s string 必填 搜索关键词
 type int 1 1单曲 / 1000歌单 / 1004MV / 1009播客
 limit int 30 数量（1-100）
 offset int 0 偏移量
 
-说明：
+说明
 
 · type=1 且 offset=0 → 走聚合（同 /search），playlists / mvs / djRadios 为空
 · 其它情况 → 走官方 /api/search/get，失败再用 weapi cloudsearch/get/web
 
-返回：
+返回
 
 ```json
 {
@@ -170,9 +185,13 @@ GET /search/suggest
 参数 说明
 keywords / s 关键词
 
+---
+
 GET /search/hot
 
 热搜，走官方 /api/search/hot?type=1111。
+
+无参数。
 
 ---
 
@@ -183,27 +202,31 @@ GET /song/detail
 参数 说明
 ids 歌曲 ID，逗号分隔：1,2,3
 
-GET /song/url/v1（别名 /song/url）
+---
 
-播放直链，VIP 和非 VIP 全部自动解灰。
+GET /song/url/v1
+
+播放直链，VIP 和非 VIP 全部自动解灰。别名 /song/url。
+
+参数
 
 参数 类型 说明
 id int 网易歌曲 ID（非网易源传 0）
 level string 音质：standard / exhigh / lossless
-br int 码率（可选，单位 kbps，会自动乘 1000）
+br int 码率（可选，kbps）
 name string 歌名（非网易源必传）
 artist string 歌手（非网易源必传）
 duration int 时长（秒，非网易源必传）
 cookie string 登录 Cookie（可选）
 
-解灰流程：
+解灰流程
 
 1. 网易 ID > 0 → 先请求官方直链
 2. 官方返回试听（30 秒）→ 检测 freeTrialInfo → 强制跳过官方走解灰
 3. 解灰按 波点 → 酷我 → 酷狗 → QQ → 咪咕 → B站 顺序，并发 + 择优
 4. 结果缓存 10 分钟
 
-返回：
+返回
 
 ```json
 {
@@ -221,7 +244,10 @@ cookie string 登录 Cookie（可选）
 }
 ```
 
-url 为空字符串表示解灰失败。source 为最终命中的音源。
+· url 为空字符串表示解灰失败
+· source 为最终命中的音源
+
+---
 
 GET /song/url/match
 
@@ -231,12 +257,16 @@ GET /song/url/match
 { "code": 200, "data": "https://xxx.mp3" }
 ```
 
+---
+
 GET /lyric
 
 参数 说明
 id 歌曲 ID
 
 返回含原文歌词 lrc.lyric 和翻译 tlyric.lyric。
+
+---
 
 GET /song/like
 
@@ -254,17 +284,23 @@ GET /playlist/detail
 参数 说明
 id 歌单 ID
 
+---
+
 GET /playlist/create
 
 参数 说明
 name 歌单名
 cookie 必传
 
+---
+
 GET /playlist/delete
 
 参数 说明
 id / pid 歌单 ID
 cookie 必传
+
+---
 
 GET /playlist/tracks
 
@@ -273,6 +309,8 @@ pid 歌单 ID
 op add 添加 / del 删除
 tracks / ids 歌曲 ID，逗号分隔
 cookie 必传
+
+---
 
 GET /playlist/subscribe
 
@@ -283,7 +321,7 @@ cookie 必传
 
 ---
 
-4. 推荐 / 榜单
+4. 推荐与榜单
 
 GET /personalized
 
@@ -292,12 +330,16 @@ GET /personalized
 参数 默认 说明
 limit 12 数量
 
+---
+
 GET /personalized/newsong
 
 新歌推荐。
 
 参数 默认
 limit 12
+
+---
 
 GET /top/song
 
@@ -306,9 +348,13 @@ GET /top/song
 参数 默认
 limit 100
 
+---
+
 GET /toplist
 
 全部榜单列表。
+
+---
 
 GET /banner
 
@@ -327,6 +373,8 @@ offset 0 偏移
 
 返回含 hotComments（热门评论）+ comments（最新评论）+ total。
 
+---
+
 GET /comment/send
 
 参数 说明
@@ -334,6 +382,8 @@ id 歌曲 ID
 content 内容（最长 140 字）
 parentCommentId 可选，回复某条评论时传
 cookie 必传，需含 MUSIC_U
+
+---
 
 GET /comment/floor
 
@@ -347,44 +397,47 @@ time -1 时间游标
 
 ---
 
-6. 登录 / 用户
+6. 登录与用户
 
 GET /login/qr/key
 
 获取二维码登录 key。
 
-返回：
-
 ```json
 { "code": 200, "data": { "code": 200, "unikey": "xxx" } }
 ```
+
+---
 
 GET /login/qr/create
 
 参数 说明
 key 上一步的 unikey
 
-返回：
-
 ```json
 { "code": 200, "data": { "code": 200, "qrurl": "https://music.163.com/login?codekey=xxx" } }
 ```
+
+---
 
 GET /login/qr/check
 
 参数 说明
 key unikey
 
-返回 code 说明：
+返回 code 说明
 
-· 800 等待扫码
-· 801 已扫码待确认
-· 802 已取消
-· 803 登录成功，cookie 字段含完整登录态
+code 含义
+800 等待扫码
+801 已扫码待确认
+802 已取消
+803 登录成功，cookie 字段含完整登录态
 
 ```json
 { "code": 803, "cookie": "MUSIC_U=xxx; __csrf=yyy; ..." }
 ```
+
+---
 
 GET /login/cellphone
 
@@ -393,10 +446,14 @@ phone 手机号
 password 密码（与 captcha 二选一）
 captcha 短信验证码（与 password 二选一）
 
+---
+
 GET /captcha/sent
 
 参数 说明
 phone 手机号
+
+---
 
 GET /login
 
@@ -406,12 +463,12 @@ GET /login
 username 邮箱
 password 密码
 
+---
+
 GET /login/status
 
 参数 说明
 cookie 必传
-
-返回：
 
 ```json
 {
@@ -422,6 +479,8 @@ cookie 必传
   }
 }
 ```
+
+---
 
 GET /user/playlist
 
@@ -439,10 +498,14 @@ GET /mv/search
 keywords 必填
 limit 20
 
+---
+
 GET /mv/detail
 
 参数 说明
 mvid / id MV ID
+
+---
 
 GET /mv/url
 
@@ -452,7 +515,7 @@ r 1080 分辨率
 
 ---
 
-8. 播客 / 电台
+8. 播客与电台
 
 GET /dj/sublist
 
@@ -463,10 +526,14 @@ limit 100 数量
 offset 0 偏移
 cookie 必传 
 
+---
+
 GET /dj/detail
 
 参数 说明
 rid / id 播客 ID
+
+---
 
 GET /dj/program
 
@@ -489,7 +556,7 @@ audioFP 音频指纹（shazam_v2 格式）
 
 ---
 
-10. 调试 / 工具
+10. 调试与工具
 
 GET /debug/url
 
@@ -499,8 +566,6 @@ GET /debug/url
 id 网易歌曲 ID
 name / artist / duration 同上
 cookie 可选
-
-返回：
 
 ```json
 {
@@ -517,6 +582,8 @@ cookie 可选
 }
 ```
 
+---
+
 GET /unblock/probe
 
 各音源自检。
@@ -524,8 +591,6 @@ GET /unblock/probe
 参数 默认 说明
 name 晴天 测试歌名
 artist 周杰伦 测试歌手
-
-返回：
 
 ```json
 {
@@ -542,6 +607,8 @@ artist 周杰伦 测试歌手
 }
 ```
 
+---
+
 GET /audio/proxy
 
 二进制代理（语音评论等）。
@@ -549,9 +616,11 @@ GET /audio/proxy
 参数 说明
 url 音频 URL
 
+---
+
 GET /
 
-健康检查：
+健康检查。
 
 ```json
 { "code": 200, "msg": "XHAI NCM API", "ver": "1.1", "time": "..." }
@@ -565,18 +634,30 @@ GET /
 
 ```json
 {
-  "id": 186016,                          // 网易 ID（非网易源为 0）
+  "id": 186016,
   "name": "晴天",
   "artists": [{ "id": 0, "name": "周杰伦" }],
   "album": { "id": 0, "name": "...", "picUrl": "..." },
-  "duration": 269000,                    // 毫秒
-  "fee": 1,                              // 网易源原值（1/8=VIP），非网易源恒为 0
-  "source": "netease",                   // netease/bodian/kuwo/kugou/qq/migu/bili
-  "sourceId": "186016",                  // 各源内部 ID
-  "media": "",                           // QQ 音乐专用 media_mid
-  "_artist": "周杰伦"                    // 歌手纯文本（便于展示）
+  "duration": 269000,
+  "fee": 1,
+  "source": "netease",
+  "sourceId": "186016",
+  "media": "",
+  "_artist": "周杰伦"
 }
 ```
+
+字段 说明
+id 网易 ID（非网易源为 0）
+name 歌名
+artists[].name 歌手（多歌手用 / 拼接）
+album.picUrl 封面（非网易为空）
+duration 毫秒
+fee 网易源为原值（1/8=VIP），非网易源恒为 0
+source 音源标识
+sourceId 各音源内部 ID（调试用）
+media QQ 音乐专用 media_mid
+_artist 歌手纯文本（便于展示）
 
 source 取值
 
@@ -608,7 +689,17 @@ bili 哔哩哔哩音频
 
 音源状态缓存
 
-10 分钟内失败过的音源会被跳过（可通过 XUB_STATE_SKIP 常量关闭）。
+10 分钟内失败过的音源会被跳过（可通过常量 XUB_STATE_SKIP 关闭）。
+
+可调常量
+
+```php
+define('NCM_REAL_IP', '116.25.146.177');  // 伪装 IP
+define('XUB_MIN_SCORE', 0.55);            // 解灰最低匹配分
+define('XUB_ENABLE_GD', false);           // 是否启用 GDStudio 兜底
+define('XUB_STATE_SKIP', false);          // 是否跳过失败音源
+define('XUB_QQ_UIN', '0');                // QQ 音乐 uin
+```
 
 ---
 
@@ -682,28 +773,50 @@ const res = await fetch('/ncm-api.php/song/like?id=186016&like=1&cookie=' + enco
 
 常见问题
 
-Q: 搜索结果里非网易源为什么 id=0？
+搜索结果里非网易源为什么 id=0？
 
-A: 非网易源没有网易 ID，播放时靠 name + artist + duration 三个参数让解灰逻辑去各音源搜。这三个参数必须传，否则解灰失败。
+非网易源没有网易 ID，播放时靠 name + artist + duration 三个参数让解灰逻辑去各音源搜。这三个参数必须传，否则解灰失败。
 
-Q: VIP 歌曲能播吗？
+VIP 歌曲能播吗？
 
-A: 能。不论搜索来源是什么音源，播放时都走 xub_resolve() 多源解灰，包括：
+能。不论搜索来源是什么音源，播放时都走 xub_resolve() 多源解灰：
 
 · 网易 VIP → 官方只给试听 → 强制跳过官方 → 走其他源
 · 其他源 VIP → 走波点解锁或其他源兜底
 
-Q: 某个音源挂了怎么办？
+某个音源挂了怎么办？
 
-A: 调 /unblock/probe 看哪个源挂了。10 分钟内失败过的音源会被自动跳过（XUB_STATE_SKIP）。
+调 /unblock/probe 看哪个源挂了。10 分钟内失败过的音源会被自动跳过（XUB_STATE_SKIP）。
 
-Q: 解灰结果为 url="" 怎么排查？
+解灰结果为 url 空字符串怎么排查？
 
-A: 调 /debug/url?id=xxx&name=xxx&artist=xxx，看返回的 tried 数组，会告诉你每一步失败原因：
+调 /debug/url?id=xxx&name=xxx&artist=xxx，看返回的 tried 数组，会告诉你每一步失败原因：
 
-· netease:trial — 官方只给试听
-· netease:fail — 官方直链失败
-· kuwo:fail — 酷我搜不到或拿不到直链
-· 等等
+tried 值 含义
+netease:trial 官方只给试听
+netease:fail 官方直链失败
+kuwo:fail 酷我搜不到或拿不到直链
+bodian:ok 波点命中
+kuwo:skip 酷我 10 分钟内失败过被跳过
 
 ---
+
+版本历史
+
+v1.1
+
+· 多音源聚合搜索
+· 移除字体代理接口
+· 修复 xub_kill 递归死循环
+
+v1.0
+
+· 基础接口
+
+---
+
+许可证
+
+MIT
+
+```
